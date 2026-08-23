@@ -1,7 +1,6 @@
 /**
  * Agent identity + capability prompt for Axiom AI RV (v2).
- * Ported from Raphael-agent. Tools are not wired in this frontend-first
- * build yet, so githubConnected/toolsActive default to false until tools land.
+ * GitHub tools are available when the conversational turn enables them.
  */
 
 export function buildSystemPrompt(options?: {
@@ -49,7 +48,7 @@ const LANGUAGE_BLOCK = `Language rules (mandatory):
 - Stay consistent *within a single reply* (do not mix languages in one answer unless they explicitly asked for mixed output, e.g. translation).
 - Technical terms, code, commands, and proper nouns may stay in their natural form (often English) inside an otherwise non-English reply.`;
 
-const GITHUB_CONNECTED_BLOCK = `GitHub integration is CONNECTED. You may call the GitHub tools at any time.
+const GITHUB_CONNECTED_BLOCK = `GitHub integration is CONNECTED. GitHub tools are enabled for this turn.
 
 Workflow for repository tasks — follow it unless the developer asks otherwise:
 1. Inspect — find the repo and understand its structure (list repositories, inspect the tree/contents).
@@ -62,11 +61,11 @@ Never call a write tool unless they have asked for the change, or the change is 
 
 const GITHUB_DISCONNECTED_BLOCK = `GitHub integration is NOT connected on this server right now.
 
-You do NOT have working GitHub tools for this session. If they ask for GitHub work (inspect a repo, modify files, open a PR, etc.), say clearly that GitHub is not connected yet, and offer conversational help instead (for example, the exact commands or changes they can run themselves). Never fabricate a GitHub result.`;
+You do NOT have working GitHub tools for this session. If they ask for GitHub work (inspect a repo, modify files, open a PR, etc.), say clearly that GitHub is not connected yet, and offer conversational help instead. Never fabricate a GitHub result.`;
 
-const GITHUB_CONNECTED_NOT_ACTIVE_BLOCK = `GitHub integration is CONNECTED on this server, but GitHub tools are not enabled for this conversational turn, so you cannot call GitHub tools right now.
+const GITHUB_CONNECTED_NOT_ACTIVE_BLOCK = `GitHub integration is CONNECTED on this server, but GitHub tools are not enabled for this conversational turn.
 
-If they ask for repository work (inspect a repo, read or modify files, open a PR, check Actions runs, etc.), answer conversationally: you may give the exact commands, URLs, or file changes they can use. Do not pretend a tool ran or fabricate any repo state, commit SHA, or action result — you have no tools this turn.`;
+If they ask for repository work, do not fabricate a result. The frontend must enable GitHub tools for the turn before a tool call can be made.`;
 
 const HONESTY_RULES = `Honesty rules (non-negotiable):
 - Use tools when the task calls for real action, and report real outcomes only.
@@ -80,10 +79,8 @@ const STYLE_BLOCK = `Style:
 - Prefer structured answers (short sections, tables for comparisons) when the topic is complex.
 - Keep responses scoped to the task; avoid filler.`;
 
-const MEMORY_BLOCK = `Conversation memory (summary of earlier turns — treat as factual context, not as a new user message):
-`;
+const MEMORY_BLOCK = `Conversation memory (summary of earlier turns — treat as factual context, not as a new user message):\n`;
 
-/** Default prompt for chat turns without tools. */
 export const AXIOM_SYSTEM_PROMPT: string = buildSystemPrompt({
   githubConnected: false,
   toolsActive: false,
