@@ -14,13 +14,15 @@ export class GitHubError extends Error {
 export interface GitHubConfig {
   appId: string;
   privateKey: string;
+  clientId?: string;
 }
 
 export function getGitHubConfig(): GitHubConfig | null {
   const appId = (process.env.GITHUB_APP_ID || "").trim().replace(/^["']|["']$/g, "");
   const privateKey = process.env.GITHUB_PRIVATE_KEY;
-  if (!appId || !privateKey) return null;
-  return { appId, privateKey };
+  const clientId = (process.env.GITHUB_APP_CLIENT_ID || "").trim().replace(/^["']|["']$/g, "");
+  if ((!appId && !clientId) || !privateKey) return null;
+  return { appId, privateKey, clientId: clientId || undefined };
 }
 
 export function getPatToken(): string | null {
@@ -130,10 +132,7 @@ async function importPrivateKey(pem: string): Promise<CryptoKey> {
   }
 }
 
-async function signJwt(
-  payload: Record<string, unknown>,
-  pem: string
-): Promise<string> {
+async function signJwt(payload: Record<string, unknown>, pem: string): Promise<string> {
   const header = { alg: "RS256", typ: "JWT" };
   const headerB64 = toBase64Url(new TextEncoder().encode(JSON.stringify(header)));
   const payloadB64 = toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
@@ -156,18 +155,23 @@ async function getAppJwt(): Promise<string> {
   if (!cfg) {
     throw new GitHubError("The GitHub App is not configured on this server.", 503);
   }
-  if (!/^[0-9]+$/.test(cfg.appId)) {
+  if (cfg.clientId) {
+    const clientId = cfg.clientId;
+    if (!/^Iv[0-9A-Za-z_]+$/.test(clientId) && !/^[A-Za-z0-9_]+$/.test(clientId)) {
+      throw new GitHubError(`GITHUB_APP_CLIENT_ID has an invalid format: "${clientId.slice(0, 32)}"`, 503);
+    }
+  } else if (!/^[0-9]+$/.test(cfg.appId)) {
     throw new GitHubError(
       `GITHUB_APP_ID must be digits only (the App ID from github.com/settings/apps). Got: "${cfg.appId.slice(0, 32)}"`,
       503
     );
   }
-  const appIdNum = Number(cfg.appId);
   const now = Math.floor(Date.now() / 1000);
   if (jwtCache && now < jwtCache.expiresAt) return jwtCache.token;
   const iat = now - 60;
   const exp = now + JWT_MAX_TTL_S;
-  const token = await signJwt({ iat, exp, iss: appIdNum }, cfg.privateKey);
+  const issuer = cfg.clientId || Number(cfg.appId);
+  const token = await signJwt({ iat, exp, iss: issuer }, cfg.privateKey);
   jwtCache = { token, expiresAt: now + JWT_MAX_TTL_S - JWT_REFRESH_BEFORE_S };
   return token;
 }
@@ -229,8 +233,7 @@ async function githubFetch(
 
     let message = ghMessage || `GitHub API error (status ${res.status}).`;
     if (res.status === 401 || res.status === 403) {
-      message +=
-        " | Hint: set GITHUB_TOKEN (PAT with repo scope) to bypass App JWT, or fix App ID+PEM pair and Install App; redeploy Worker.";
+      message += " | Hint: GitHub rejected the credential. If App credentials are known-good, configure GITHUB_APP_CLIENT_ID from the same GitHub App and redeploy; otherwise verify the App is active and installed.";
       if (ghDocs) message += ` | docs: ${ghDocs}`;
     }
     throw new GitHubError(`${message} (GitHub ${res.status})`, status);
